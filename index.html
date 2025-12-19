@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Lilita+One&display=swap" rel="stylesheet">
+<title>The Tin Run</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{height:100vh;overflow:hidden;background:black;font-family:Lilita One,sans-serif}
+#game{position:relative;width:100vw;height:100vh;overflow:hidden;background:url('bg-normal.jpg') center/cover no-repeat}
+.lane{position:absolute;bottom:0;width:33.33%;height:100%}
+.lane:nth-child(1){left:0}
+.lane:nth-child(2){left:33.33%}
+.lane:nth-child(3){left:66.66%}
+#player{position:absolute;bottom:12%;left:33.33%;width:100px;height:100px;background:url('player.png') center/contain no-repeat;transition:left .2s;z-index:10}
+.entity{position:absolute;top:-100px;width:100px;height:100px;background-size:contain;background-repeat:no-repeat;background-position:center;z-index:5}
+.coffee{background-image:url('coffee.png')}
+#ui{position:absolute;top:16px;left:50%;transform:translateX(-50%);color:white;font-size:24px;display:flex;align-items:center;gap:16px;background:rgba(0,0,0,0.5);padding:4px 16px;border-radius:12px;z-index:20}
+#ui img{width:50px;height:50}
+#overlay{position:absolute;inset:0;background:rgba(0,0,0,0.8);display:none;flex-direction:column;align-items:center;justify-content:center;color:white;font-size:24px;gap:16px;z-index:1000}
+#overlay button{padding:12px 20px;font-size:16px;border:none;border-radius:8px}
+#intro{position:absolute;inset:0;background:url(bg-normal.jpg) center/cover no-repeat;display:flex;flex-direction:column;align-items:center;justify-content:center;color:white;gap:16px;z-index:2000;text-align:center}
+#intro img{width:250px}
+button{padding:12px 20px;font-size:18px; font-family:Lilita One, sans-serif;color : #242235;border:none; border-radius:8px}
+</style>
+</head>
+<body>
+<div id="game">
+  <div class="lane"></div><div class="lane"></div><div class="lane"></div>
+  <div id="player"></div>
+  <div id="ui"><img src="coffee.png" alt="Café"/> <span id="scoreText">0</span></div>
+  <div id="overlay"><div id="finalScore"></div><div id="bestScore"></div><div id="messageScore"></div><button onclick="restart()">Play again</button></div>
+  <div id="intro">
+    <img src="logo.png" alt="Logo du jeu">
+    <div>Avoid teachers and consume as <br>much caffeine as possible !</div>
+    <button onclick="startGame()">Start</button>
+  </div>
+</div>
+<script>
+const game = document.getElementById('game');
+const player = document.getElementById('player');
+const uiScore = document.getElementById('scoreText');
+const overlay = document.getElementById('overlay');
+const finalScore = document.getElementById('finalScore');
+const bestScoreEl = document.getElementById('bestScore');
+const messageScore = document.getElementById('messageScore');
+const intro = document.getElementById('intro');
+
+let lane = 1;
+let entities = [];
+let speed = 4;
+let running = false;
+let demoMode = false;
+let score = 0;
+let bestScore = localStorage.getItem('bestScore') || 0;
+let obstacleImages = ['obstacle.png','obstacle-1.png','obstacle-2.png','obstacle-3.png','obstacle-4.png'];
+
+function movePlayer(l){lane=Math.max(0,Math.min(2,l));player.style.left=(lane*33.33+6.66)+'%';}
+
+function laneIsFree(l, top, height){
+  return !entities.some(e => Number(e.dataset.lane)===l && ((top < e.offsetTop + e.offsetHeight) && (top + height > e.offsetTop)));
+}
+
+function spawnWall(){
+  const lanes = [0,1,2].filter(l => laneIsFree(l, -100, 100));
+  if(lanes.length === 0) return;
+  const l = lanes[Math.floor(Math.random()*lanes.length)];
+  const e = document.createElement('div');
+  e.className='entity';
+  e.dataset.type='wall';
+  e.dataset.lane=l;
+  e.style.left=(l*33.33+6.66)+'%';
+  const img = obstacleImages[Math.floor(Math.random()*obstacleImages.length)];
+  e.style.backgroundImage='url("'+img+'")';
+  game.appendChild(e);
+  entities.push(e);
+}
+
+function spawnCoffeeSequence(){
+  const lanes = [0,1,2].filter(l => laneIsFree(l, -100, 100));
+  if(lanes.length===0) return;
+  const laneForSequence = lanes[Math.floor(Math.random()*lanes.length)];
+  const count = 3 + Math.floor(Math.random()*3); // 3 à 5 cafés pour plus de pièces
+  let lastTop = -50;
+  for(let i=0;i<count;i++){
+    const topPos = lastTop - 90;
+    if(!laneIsFree(laneForSequence, topPos, 100)) continue;
+    const e = document.createElement('div');
+    e.className='entity coffee';
+    e.dataset.type='coffee';
+    e.dataset.lane=laneForSequence;
+    e.style.left=(laneForSequence*33.33+6.66)+'%';
+    e.style.top=topPos+'px';
+    game.appendChild(e);
+    entities.push(e);
+    lastTop = topPos;
+  }
+}
+
+function autoPlay(){
+  const dangerZone = window.innerHeight*0.6;
+  const wall = entities.find(e=>e.dataset.type==='wall'&&Number(e.dataset.lane)===lane&&e.offsetTop>dangerZone);
+  if(!wall) return;
+  const safeLanes = [0,1,2].filter(l=>l!==lane && !entities.some(e=>e.dataset.type==='wall' && Number(e.dataset.lane)===l && e.offsetTop>dangerZone-100));
+  if(safeLanes.length===0) return;
+  movePlayer(safeLanes[Math.floor(Math.random()*safeLanes.length)]);
+}
+
+function endGame(){
+  running=false;
+  finalScore.textContent='Score: '+score;
+  if(score>bestScore){bestScore=score;localStorage.setItem('bestScore',bestScore);messageScore.textContent='New best score !'}
+  else{messageScore.textContent='Game over'}
+  bestScoreEl.textContent='Best Score: '+bestScore;
+  overlay.style.display='flex';
+}
+
+function loop(){
+  if(!running) return;
+  entities.forEach((e,i)=>{
+    e.style.top=(e.offsetTop+speed)+'px';
+    const pr=player.getBoundingClientRect();
+    const er=e.getBoundingClientRect();
+    if(pr.left<er.right&&pr.right>er.left&&pr.top<er.bottom&&pr.bottom>er.top){
+      if(e.dataset.type==='coffee'){score++;uiScore.textContent=score;e.remove();entities.splice(i,1)}
+      else{endGame()}
+    }
+    if(e.offsetTop>window.innerHeight){e.remove();entities.splice(i,1)}
+  });
+  if(demoMode) autoPlay();
+  requestAnimationFrame(loop);
+}
+
+let gameInterval;
+function startGame(){
+  intro.style.display='none';
+  entities.forEach(e=>e.remove());entities=[];
+  score=0;uiScore.textContent='0';running=true;movePlayer(1);
+  loop();
+  if(gameInterval) clearInterval(gameInterval);
+  gameInterval=setInterval(()=>{
+    if(!running) return;
+    Math.random()<0.7?spawnCoffeeSequence():spawnWall(); // plus de cafés générés
+  },500);
+}
+
+function restart(){overlay.style.display='none';startGame();}
+
+// clavier
+document.addEventListener('keydown', e => {
+  if (!running) return;
+  if (e.key === 'ArrowLeft') movePlayer(lane-1);
+  if (e.key === 'ArrowRight') movePlayer(lane+1);
+});
+
+// swipe pour mobile
+let touchStartX = null;
+document.addEventListener('touchstart', e => { touchStartX = e.touches[0].clientX; });
+document.addEventListener('touchend', e => {
+  if (touchStartX === null) return;
+  const touchEndX = e.changedTouches[0].clientX;
+  const dx = touchEndX - touchStartX;
+  if (dx > 50) movePlayer(lane+1); // swipe droit
+  if (dx < -50) movePlayer(lane-1); // swipe gauche
+  touchStartX = null;
+});
+
+</script>
+</body>
+</html>
